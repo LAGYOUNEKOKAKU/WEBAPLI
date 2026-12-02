@@ -2,10 +2,34 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 export function Town3D() {
   const mountRef = useRef<HTMLDivElement>(null);
+  const movementPadRef = useRef<HTMLDivElement>(null);
+  const movementPointerIdRef = useRef<number | null>(null);
+  const movementVectorRef = useRef(new THREE.Vector2());
+  const [padStick, setPadStick] = useState({ x: 0, y: 0 });
+
+  const updateMovementPad = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const maxRadius = rect.width * 0.34;
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    const scale = length > maxRadius ? maxRadius / length : 1;
+    const knobX = dx * scale;
+    const knobY = dy * scale;
+    movementVectorRef.current.set(knobX / maxRadius, -knobY / maxRadius);
+    setPadStick({ x: knobX, y: knobY });
+  };
+
+  const releaseMovementPad = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (movementPointerIdRef.current !== event.pointerId) return;
+    movementPointerIdRef.current = null;
+    movementVectorRef.current.set(0, 0);
+    setPadStick({ x: 0, y: 0 });
+  };
 
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
@@ -173,8 +197,8 @@ export function Town3D() {
     const createTreasureChest = () => {
       const chest = new THREE.Group();
       const wood = new THREE.MeshStandardMaterial({ color: 0x8a4b22, roughness: 0.78 });
-      const darkWood = new THREE.MeshStandardMaterial({ color: 0x573018, roughness: 0.82 });
       const gold = new THREE.MeshStandardMaterial({ color: 0xffc928, metalness: 0.65, roughness: 0.3 });
+      const red = new THREE.MeshStandardMaterial({ color: 0xc92724, roughness: 0.55, side: THREE.DoubleSide });
       const lockMaterial = new THREE.MeshStandardMaterial({ color: 0x553b0b, metalness: 0.35, roughness: 0.4 });
       const addBox = (
         size: [number, number, number],
@@ -190,13 +214,15 @@ export function Town3D() {
 
       // 大きく単純な形にして、テスト中に見つけやすくします。
       addBox([3.2, 1.8, 2.1], [0, 0.9, 0], wood);
-      addBox([3.35, 0.72, 2.25], [0, 2.15, 0], darkWood);
+      addBox([3.35, 0.72, 2.25], [0, 2.15, 0], red);
       for (const x of [-1.48, 1.48]) {
         addBox([0.18, 1.86, 2.22], [x, 0.92, 0], gold);
       }
       addBox([0.2, 2.65, 2.24], [0, 1.35, 0], gold);
       addBox([0.62, 0.58, 0.16], [0, 1.75, -1.14], gold);
       addBox([0.22, 0.32, 0.1], [0, 1.72, -1.25], lockMaterial);
+      addBox([0.14, 3.6, 0.14], [1.9, 3.9, 0], gold);
+      addBox([1.8, 1.0, 0.12], [2.75, 4.9, 0], red);
       // 宝箱全体のテスト用サイズ。addBoxの各寸法を個別に変えずに拡大できます。
       chest.scale.setScalar(3.0);
       return chest;
@@ -209,7 +235,7 @@ export function Town3D() {
       const raycaster = new THREE.Raycaster();
       const down = new THREE.Vector3(0, -1, 0);
       const catStart = new THREE.Vector3(0, 0, 0);
-      const spawnRadius = Math.max(8, Math.min(24, size.x * 0.15, size.z * 0.15));
+      const spawnRadius = Math.max(18, Math.min(36, size.x * 0.2, size.z * 0.2));
       const minX = bounds.min.x + marginX;
       const maxX = bounds.max.x - marginX;
       const minZ = bounds.min.z + marginZ;
@@ -223,7 +249,7 @@ export function Town3D() {
       // 原点から遠い場所を選ばず、初期位置の近くでランダムに探します。
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const angle = Math.random() * Math.PI * 2;
-        const distance = THREE.MathUtils.randFloat(8, spawnRadius);
+        const distance = THREE.MathUtils.randFloat(Math.min(16, spawnRadius), spawnRadius);
         const x = THREE.MathUtils.clamp(catStart.x + Math.cos(angle) * distance, minX, maxX);
         const z = THREE.MathUtils.clamp(catStart.z + Math.sin(angle) * distance, minZ, maxZ);
         raycaster.set(new THREE.Vector3(x, bounds.max.y + Math.max(size.y, 20), z), down);
@@ -449,10 +475,12 @@ export function Town3D() {
       } else if (gameState === "playing" && catRoot) {
         const direction = new THREE.Vector3(
           Number(movementKeys.has("d") || movementKeys.has("arrowright")) -
-            Number(movementKeys.has("a") || movementKeys.has("arrowleft")),
+            Number(movementKeys.has("a") || movementKeys.has("arrowleft")) +
+            movementVectorRef.current.x,
           0,
           Number(movementKeys.has("w") || movementKeys.has("arrowup")) -
-            Number(movementKeys.has("s") || movementKeys.has("arrowdown"))
+            Number(movementKeys.has("s") || movementKeys.has("arrowdown")) +
+            movementVectorRef.current.y
         );
 
         if (direction.lengthSq() > 0) {
@@ -620,6 +648,60 @@ export function Town3D() {
           height: "100%",
         }}
       />
+
+      {!loading && !loadError && (
+        <div
+          ref={movementPadRef}
+          role="application"
+          aria-label="猫の移動パッド"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            movementPointerIdRef.current = event.pointerId;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            updateMovementPad(event);
+          }}
+          onPointerMove={(event) => {
+            if (movementPointerIdRef.current === event.pointerId) {
+              event.preventDefault();
+              updateMovementPad(event);
+            }
+          }}
+          onPointerUp={releaseMovementPad}
+          onPointerCancel={releaseMovementPad}
+          onLostPointerCapture={releaseMovementPad}
+          style={{
+            position: "absolute",
+            left: "16px",
+            bottom: "16px",
+            width: "132px",
+            height: "132px",
+            borderRadius: "50%",
+            border: "1px solid rgba(255,255,255,0.5)",
+            background: "rgba(18, 28, 38, 0.42)",
+            boxShadow: "inset 0 0 18px rgba(255,255,255,0.12)",
+            touchAction: "none",
+            userSelect: "none",
+            zIndex: 3,
+            cursor: "grab",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: `calc(50% + ${padStick.x}px)`,
+              top: `calc(50% + ${padStick.y}px)`,
+              width: "54px",
+              height: "54px",
+              borderRadius: "50%",
+              border: "1px solid rgba(255,255,255,0.8)",
+              background: "rgba(225, 235, 245, 0.62)",
+              boxShadow: "0 2px 8px rgba(0,0,0,0.28)",
+              transform: "translate(-50%, -50%)",
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      )}
 
       {!loading && !loadError && (
         <div
