@@ -59,7 +59,7 @@ flowchart TB
 - Last updated: 2026-12-03
 
 ---
-- [LAGYOUTOWN 窶・Development Documentation](#lagyoutown-窶development-documentation)
+- [LAGYOUTOWN ・Development Documentation](#lagyoutown-窶development-documentation)
 - [1. Project Overview](#1-project-overview)
   - [1.1 Purpose](#11-purpose)
   - [1.2 Development Philosophy](#12-development-philosophy)
