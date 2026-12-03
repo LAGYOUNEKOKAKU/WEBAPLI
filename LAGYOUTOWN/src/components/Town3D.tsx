@@ -4,13 +4,94 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+const TIPS = [
+  "宝箱はフタが赤くて旗が立ってるよ。",
+  "ネコは時々、無意味にターンするよ",
+  "コントローラーの左右が左右とは限らないぜ？",
+  "建造物を無視して動けるのは今のうちだよ。"
+];
+
+function TipsTicker({ catGone }: { catGone: boolean }) {
+  const [tipsIndex, setTipsIndex] = useState(0);
+  const [top, setTop] = useState(70);
+  const [x, setX] = useState(450);
+
+  useEffect(() => {
+    if (catGone) return;
+
+    let frameId = 0;
+    let position = 450;
+
+    const animate = () => {
+      position -= 1.5;
+      setX(position);
+
+      if (position < -500) {
+        setTipsIndex((prev) => (prev + 1) % TIPS.length);
+        setTop(10 + Math.random() * 75);
+        position = 450;
+      }
+
+      frameId = requestAnimationFrame(animate);
+    };
+
+    frameId = requestAnimationFrame(animate);
+
+    return () => cancelAnimationFrame(frameId);
+  }, [catGone, tipsIndex]);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        zIndex: 100,
+      }}
+    >
+      {catGone ? (
+        <div
+          style={{
+            position: "absolute",
+            bottom: "20%",
+            width: "100%",
+            textAlign: "center",
+            color: "white",
+            fontSize: "16px",
+            fontWeight: "bold",
+            textShadow: "2px 2px 5px black",
+          }}
+        >
+          猫がいなくなったので画面をとじるか再読み込みしてください
+        </div>
+      ) : (
+        <div
+          style={{
+            position: "absolute",
+            left: `${x}px`,
+            top: `${top}%`,
+            whiteSpace: "nowrap",
+            color: "white",
+            fontSize: "18px",
+            fontWeight: "bold",
+            textShadow: "2px 2px 4px black",
+          }}
+        >
+          {TIPS[tipsIndex]}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Town3D() {
   const mountRef = useRef<HTMLDivElement>(null);
   const movementPadRef = useRef<HTMLDivElement>(null);
   const movementPointerIdRef = useRef<number | null>(null);
   const movementVectorRef = useRef(new THREE.Vector2());
   const [padStick, setPadStick] = useState({ x: 0, y: 0 });
-
+  const [catGone, setCatGone] = useState(false);    //LAGYOU_ADD
   const updateMovementPad = (event: ReactPointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const maxRadius = rect.width * 0.34;
@@ -192,6 +273,7 @@ export function Town3D() {
           }
         }
       });
+      catRoot?.scale.multiplyScalar(2);       //LAGYOU_ADD
     };
 
     const createTreasureChest = () => {
@@ -235,8 +317,13 @@ export function Town3D() {
       const raycaster = new THREE.Raycaster();
       const down = new THREE.Vector3(0, -1, 0);
       const catStart = new THREE.Vector3(0, 0, 0);
-      const spawnRadius = Math.max(18, Math.min(36, size.x * 0.2, size.z * 0.2));
-      const minX = bounds.min.x + marginX;
+      const spawnRadius = Math.max(18, Math.min(100, size.x * 0.2, size.z * 0.2));   //LAGYOU_PARAM
+      // const spawnRadius = Math.max(18, Math.min(36, size.x * 0.2, size.z * 0.2));
+      // console.log("Town size:", size.x, size.z);
+      // console.log("Spawn radius:", spawnRadius);
+      // Town3D.tsx:240 Town size: 15999.9697265625 15999.9697265625
+      // Town3D.tsx:241 Spawn radius: 36
+        const minX = bounds.min.x + marginX;
       const maxX = bounds.max.x - marginX;
       const minZ = bounds.min.z + marginZ;
       const maxZ = bounds.max.z - marginZ;
@@ -249,7 +336,9 @@ export function Town3D() {
       // 原点から遠い場所を選ばず、初期位置の近くでランダムに探します。
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const angle = Math.random() * Math.PI * 2;
+        // const angle = Math.random() * Math.PI * 2;
         const distance = THREE.MathUtils.randFloat(Math.min(16, spawnRadius), spawnRadius);
+        // const distance = THREE.MathUtils.randFloat(Math.min(16, spawnRadius), spawnRadius);
         const x = THREE.MathUtils.clamp(catStart.x + Math.cos(angle) * distance, minX, maxX);
         const z = THREE.MathUtils.clamp(catStart.z + Math.sin(angle) * distance, minZ, maxZ);
         raycaster.set(new THREE.Vector3(x, bounds.max.y + Math.max(size.y, 20), z), down);
@@ -278,8 +367,17 @@ export function Town3D() {
       if (!catRoot) return;
       gameState = "flying";
       flyElapsed = 0;
-      flyDirection.set(Math.sin(catRoot.rotation.y), 0, Math.cos(catRoot.rotation.y));
-      playCatAction("FLY", false);
+        if (followMotionRoot) {
+        followMotionRoot.getWorldDirection(flyDirection);
+      } else {
+        catRoot.getWorldDirection(flyDirection);
+      }
+
+      flyDirection.y = 0;
+      flyDirection.normalize();   //LAGYOU_PARAM
+      // flyDirection.set(Math.sin(catRoot.rotation.y), 0, Math.cos(catRoot.rotation.y));
+      playCatAction("FLY", false);   
+      // playCatAction("FLY", false);
     };
 
     const onCatAnimationFinished = (event: THREE.AnimationMixerEventMap["finished"]) => {
@@ -543,6 +641,7 @@ export function Town3D() {
           catRoot.visible = false;
           gameState = "gone";
           cameraFlightComplete = false;
+          setCatGone(true);       //LAGYOU_ADD
         }
       }
 
@@ -592,7 +691,11 @@ export function Town3D() {
             controls.enabled = true;
           }
         }
-      } else if (cameraFlightComplete && followAnchor) {
+      } else if (cameraFlightComplete &&
+        followAnchor &&
+        gameState !== "discovering" &&
+        gameState !== "flying") {
+      // } else if (cameraFlightComplete && followAnchor) {     //LAGYOU_EDIT
         const currentPosition = followAnchor.getWorldPosition(new THREE.Vector3());
         if (lastFollowPosition) {
           const movement = currentPosition.sub(lastFollowPosition);
@@ -648,7 +751,9 @@ export function Town3D() {
           height: "100%",
         }}
       />
-
+      {!loading && !loadError && (
+        <TipsTicker catGone={catGone} />
+      )}   //LAGYOU_ADD
       {!loading && !loadError && (
         <div
           ref={movementPadRef}
@@ -720,7 +825,7 @@ export function Town3D() {
             zIndex: 2,
           }}
         >
-          WASD / 矢印キーで移動 · 宝箱を探そう
+          WASD / 矢印キーで移動も可能 · 宝箱を探しにGO
         </div>
       )}
 
@@ -763,7 +868,7 @@ export function Town3D() {
           <div style={{ fontSize: "13px" }}>
             {loadError
               ? "街を読み込めませんでした"
-              : "街を準備しています..."}
+              : "ラ行タウンを準備しています..."}
           </div>
 
           {!loadError && (
